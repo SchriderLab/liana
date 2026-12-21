@@ -12,6 +12,7 @@ import statistics
 import scipy.stats as stats
 
 # Your local modules
+from liana.calibration import apply_log_calibration, load_calibration
 from liana.models.layers import ConvGCNUNet
 from liana.models.regressors import UNetRegressor
 from popgenml import pgml
@@ -288,7 +289,9 @@ def liana(
     method: str = "average",
     num_workers: int = 4,
     device_str: str = None,
-    verbose: bool = False
+    verbose: bool = False,
+    calibrate: bool = False,
+    calibration_path: str = None,
 ) -> PGTreeSequence:
     r"""
     Runs model inference on a sequence of variants, builds marginal trees in parallel, 
@@ -427,6 +430,12 @@ def liana(
         return PGTreeSequence(trees=[], snps=[])
 
     D_pred_all = np.concatenate(D_pred_chunks, axis=0)
+    if calibrate or calibration_path is not None:
+        calib_params = load_calibration(weights, calibration_path)
+        if calib_params is not None:
+            D_pred_all = apply_log_calibration(D_pred_all, calib_params[0], calib_params[1])
+            if verbose:
+                logging.info(f"Applied log-TMRCA calibration: a={calib_params[0]:.6f}, b={calib_params[1]:.6f}")
     trees_coherent, snps_coherent = postprocess_distances(
         D_pred_all, method=method, num_workers=num_workers
     )

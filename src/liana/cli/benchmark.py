@@ -78,6 +78,17 @@ def parse_args():
         action="store_true",
         help="Overwrite the output CSV if it already exists instead of resuming from completed replicates.",
     )
+    parser.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="Apply post-training log-TMRCA calibration (<weights_dir>/calibration.json) during Liana inference.",
+    )
+    parser.add_argument(
+        "--calibration",
+        type=str,
+        default=None,
+        help="Optional explicit path to a calibration.json file (implies --calibrate).",
+    )
     
     args = parser.parse_args()
     
@@ -308,7 +319,7 @@ def main():
             parsed_args = config.get("parsed_args", {})
             
             for key, value in parsed_args.items():
-                if not (key in ["weights", "n", "save_preds", "overwrite"]):
+                if not (key in ["weights", "n", "save_preds", "overwrite", "calibrate", "calibration"]):
                     setattr(args, key, value)
                 
         if hasattr(args, 'L'):
@@ -511,7 +522,12 @@ def main():
                                 if torch.cuda.is_available():
                                     torch.cuda.synchronize()
                                 start_time = time.perf_counter()
-                                ts_est_liana = liana(args.weights, x, pos, args.L, args.window_size, device_str='cuda')
+                                ts_est_liana = liana(
+                                    args.weights, x, pos, args.L, args.window_size,
+                                    device_str='cuda',
+                                    calibrate=args.calibrate,
+                                    calibration_path=args.calibration,
+                                )
                                 if torch.cuda.is_available():
                                     torch.cuda.synchronize()
                                 pytorch_time = time.perf_counter() - start_time

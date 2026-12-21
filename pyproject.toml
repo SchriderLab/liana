@@ -12,5 +12,6 @@ requires-python = ">=3.10"
 [project.scripts]
 liana_simulate = "liana.cli.simulate:main"
 liana_train = "liana.cli.train:main"
+liana_calibrate = "liana.cli.calibrate:main"
 liana_benchmark = "liana.cli.benchmark:main"
 liana_apply = "liana.cli.apply:main"

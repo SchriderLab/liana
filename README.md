@@ -17,7 +17,7 @@ The easiest way to run Liana is inside the prebuilt `popgenml` container hosted 
 
 ```bash
 # 1. Clone Liana on the host
-git clone <liana-repo-url>
+git clone https://github.com/SchriderLab/liana.git
 cd liana
 
 # 2. Pull and start the container with Liana mounted
@@ -53,14 +53,15 @@ Follow the local Conda installation instructions in the `popgenml` repository fi
 With your `popgenml` environment activated:
 
 ```bash
-git clone <liana-repo-url>
+git clone https://github.com/SchriderLab/liana.git
 cd liana
 pip install --no-build-isolation -e .
 ```
 
-This installs four CLI entry points:
+This installs five CLI entry points:
 * `liana_simulate` (`liana.cli.simulate`)
 * `liana_train` (`liana.cli.train`)
+* `liana_calibrate` (`liana.cli.calibrate`)
 * `liana_benchmark` (`liana.cli.benchmark`)
 * `liana_apply` (`liana.cli.apply`)
 
@@ -181,7 +182,28 @@ torchrun --nproc_per_node=4 -m liana.cli.train \
 
 ---
 
-### 3. Benchmark Against Relate and SINGER
+### 3. (Optional) Post-Training Variance-Matching Calibration
+
+Under MSE training in log-TMRCA space, a well-trained neural network approximates the conditional mean $\mathbb{E}[\log D \mid X]$, whose marginal variance is strictly smaller than $\operatorname{Var}(\log D)$ by the law of total variance. This shrinkage compresses the dynamic range of shallow vs. deep coalescences and can distort downstream branch-length summaries such as the implied site frequency spectrum (SFS).
+
+`liana_calibrate` fits a two-parameter global affine map in log-TMRCA space ($\widehat{\log D}_{\text{cal}} = a\,\widehat{\log D} + b$, with $a = \sigma_{\text{true}} / \sigma_{\text{pred}}$ and $b = \mu_{\text{true}} - a\,\mu_{\text{pred}}$) using **held-out simulated replicates from the same prior** (zero leakage from empirical data) and writes `calibration.json` alongside `best_model.pth`. Because $a > 0$ is strictly monotone and applied uniformly across all pairs at each site, UPGMA tree topologies are preserved identically.
+
+```bash
+liana_calibrate \
+  --weights models/liana_dros_masked/best_model.pth \
+  --idir sims/dros_eval \
+  --n_replicates 20 \
+  --n_haps 32 \
+  --size 512 \
+  --stride 256
+```
+
+* When `calibration.json` is present in the weights directory, `liana_apply` automatically loads and applies it (pass `--no_calibrate` to disable, or `--calibration <path>` to specify a different file).
+* Pass `--calibrate` (or `--calibration <path>`) to `liana_benchmark` to evaluate calibrated predictions.
+
+---
+
+### 4. Benchmark Against Relate and SINGER
 
 `liana_benchmark` evaluates a trained model alongside Relate and/or SINGER on `--eval` LMDB datasets and writes per-replicate metrics (runtime, Kendall-Colijn distance, Robinson-Foulds distance, RMS log-coalescence time error, symmetric KL divergence, breakpoint Chamfer distance, and absolute tree-count error) to a CSV file.
 
@@ -214,7 +236,7 @@ For cluster runs, see `SLURM/benchmark.py`.
 
 ---
 
-### 4. Apply to Empirical VCF Files
+### 5. Apply to Empirical VCF Files
 
 To infer marginal trees on a BGZF-compressed VCF file:
 

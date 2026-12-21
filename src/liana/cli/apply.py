@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
+from liana.calibration import apply_log_calibration, load_calibration
 from liana.models.layers import ConvGCNUNet
 from liana.models.regressors import UNetRegressor
 from popgenml import pgml
@@ -36,6 +37,14 @@ def parse_args():
     parser.add_argument("--window_size", default = 2e6, type = float)
     parser.add_argument("--size", default=512, type=int, help="Sub-window SNP size for UNetRegressor")
     parser.add_argument("--stride", default=256, type=int, help="Sub-window stride in SNPs for UNetRegressor")
+    parser.add_argument(
+        "--calibration", default=None, type=str,
+        help="Optional path to calibration.json (auto-loaded from <weights_dir>/calibration.json if present).",
+    )
+    parser.add_argument(
+        "--no_calibrate", action="store_true",
+        help="Disable automatic post-training calibration even if calibration.json exists alongside weights.",
+    )
     
     args = parser.parse_args()
 
@@ -141,6 +150,13 @@ def main():
     # Pass to your regressor
     reg = UNetRegressor(model, scales, mu_x, std_x, mu_y, std_y, size=args.size, stride=args.stride, device=device)
 
+    calib_params = None
+    if not args.no_calibrate:
+        calib_params = load_calibration(args.weights, args.calibration)
+        if calib_params is not None:
+            cal_a, cal_b, _ = calib_params
+            logging.info(f"Applying post-training log-TMRCA calibration: a={cal_a:.6f}, b={cal_b:.6f}")
+
     # ---------------------------------------------------------
     # 2. Parse VCF
     # ---------------------------------------------------------
@@ -220,6 +236,9 @@ def main():
             # SLICE MAGIC: Extract ONLY the segment belonging to our original target chunk
             offset = chunk_start_idx - temp_start
             D_pred = D_pred_padded[offset : offset + current_chunk_len, :]
+
+            if calib_params is not None:
+                D_pred = apply_log_calibration(D_pred, calib_params[0], calib_params[1])
             
             # Stream exactly identically to Rust: float64 raw bytes
             D_pred.astype(np.float64).tofile(out_file)
