@@ -34,6 +34,8 @@ def parse_args():
     parser.add_argument("--target_ind", type=int, default=32)
     parser.add_argument("--L", type=float, default=23_000_000.0, help="Total length of the sequence in bp")
     parser.add_argument("--window_size", default = 2e6, type = float)
+    parser.add_argument("--size", default=512, type=int, help="Sub-window SNP size for UNetRegressor")
+    parser.add_argument("--stride", default=256, type=int, help="Sub-window stride in SNPs for UNetRegressor")
     
     args = parser.parse_args()
 
@@ -137,7 +139,7 @@ def main():
     model.eval()
     
     # Pass to your regressor
-    reg = UNetRegressor(model, scales, mu_x, std_x, mu_y, std_y, device=device)
+    reg = UNetRegressor(model, scales, mu_x, std_x, mu_y, std_y, size=args.size, stride=args.stride, device=device)
 
     # ---------------------------------------------------------
     # 2. Parse VCF
@@ -155,7 +157,7 @@ def main():
     chunk_start_idx = 0
     total_base_pairs = float(pos_ndarray[-1]) if num_snps > 0 else 0.0
     
-    MIN_SNPS = 1024 
+    MIN_SNPS = args.size
     
     out_file = open(args.ofile, "wb")
     pbar = tqdm(total=int(total_base_pairs), unit="bp", desc="Streaming Predictions")

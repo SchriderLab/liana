@@ -81,9 +81,35 @@ def update_expected_sfs(newick_str, weight, exp_sfs):
         if k > 0:
             exp_sfs[k] += node.dist * weight
 
-def parse_vcf_sfs(vcf_path, obs_sfs):
+def load_comeron_trim_bounds(recomb_map_dir, chrom, min_rate_cm_mb=1.5):
     """
-    Parses a VCF file, filters monomorphic/masked sites, and updates the observed folded SFS.
+    Loads the Comeron 2012 v2 genetic map for `chrom` (e.g., '2L'), converts dm6
+    coordinates to dm3 by subtracting the arm's initial heterochromatin offset,
+    and returns (start_bp, end_bp) spanning the first and last windows with
+    recombination rate >= min_rate_cm_mb (cM/Mb).
+    """
+    map_path = Path(recomb_map_dir) / f"genetic_map_comeron2012v2_dm6_chr{chrom}.txt"
+    if not map_path.exists():
+        return None
+    rows = []
+    with open(map_path, 'r') as f:
+        f.readline()
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) >= 3:
+                rows.append((int(float(parts[1])), float(parts[2])))
+    if not rows:
+        return None
+    offset = rows[0][0]
+    above = [pos - offset for pos, rate in rows if rate >= min_rate_cm_mb]
+    if not above:
+        return None
+    return above[0], above[-1]
+
+def parse_vcf_sfs(vcf_path, obs_sfs, start_bp=None, end_bp=None):
+    """
+    Parses a VCF file, filters monomorphic/masked sites (and optionally restricts to
+    [start_bp, end_bp]), and updates the observed folded SFS.
     """
     open_func = gzip.open if str(vcf_path).endswith('.gz') else open
     
@@ -93,6 +119,12 @@ def parse_vcf_sfs(vcf_path, obs_sfs):
                 continue
                 
             cols = line.strip().split('\t')
+            if start_bp is not None or end_bp is not None:
+                pos = int(cols[1])
+                if start_bp is not None and pos < start_bp:
+                    continue
+                if end_bp is not None and pos > end_bp:
+                    continue
             c0, c1 = 0, 0
             
             # Parse genotypes (matching the Rust logic: 0.5 for '.', 1.0 for '1', 0.0 for '0')
@@ -105,8 +137,8 @@ def parse_vcf_sfs(vcf_path, obs_sfs):
                 else:
                     c0 += 1
                     
-            # Filter sites with one or less unique non-masked values
-            if c0 > 0 and c1 > 0:
+            # Keep polymorphic sites with complete calls across all 32 haplotypes
+            if c0 > 0 and c1 > 0 and (c0 + c1) == 32:
                 k = min(c0, c1)
                 obs_sfs[k] += 1
 
@@ -116,6 +148,8 @@ def main():
     parser.add_argument("--n_samples", type=int, default=1000, help="Number of trees to sample per TSV for demographic history and SFS")
     parser.add_argument("--n_bins", type=int, default=35, help="Number of time bins (omit to auto-determine)")
     parser.add_argument("--output", default="demographic_sfs_panel.png", help="Output plot filename")
+    parser.add_argument("--recomb_map_dir", type=str, default=None, help="Directory with Comeron 2012 v2 genetic maps to trim low-recombination chromosome edges")
+    parser.add_argument("--min_recomb_rate", type=float, default=1.5, help="Minimum recombination rate (cM/Mb) for edge trimming when --recomb_map_dir is set")
     args = parser.parse_args()
 
     input_path = Path(args.input)
@@ -139,6 +173,15 @@ def main():
     for tsv_file in tsv_files:
         print(f"\nProcessing: {tsv_file}")
         df = pd.read_csv(tsv_file, sep='\t')
+
+        trim_start, trim_end = None, None
+        if args.recomb_map_dir is not None:
+            bounds = load_comeron_trim_bounds(args.recomb_map_dir, tsv_file.stem, args.min_recomb_rate)
+            if bounds is not None:
+                trim_start, trim_end = bounds
+                before = len(df)
+                df = df[(df['Start_BP'] >= trim_start) & (df['End_BP'] <= trim_end)]
+                print(f"  Trimmed {tsv_file.stem} to [{trim_start:,}, {trim_end:,}] bp (r >= {args.min_recomb_rate} cM/Mb): kept {len(df):,}/{before:,} regions")
         
         # 1. Sample trees weighted by physical distance
         lengths = df['End_BP'] - df['Start_BP']
@@ -167,7 +210,7 @@ def main():
             
         if vcf_file.exists():
             print(f"  Computing Observed SFS from {vcf_file.name}...")
-            parse_vcf_sfs(vcf_file, total_obs_sfs)
+            parse_vcf_sfs(vcf_file, total_obs_sfs, start_bp=trim_start, end_bp=trim_end)
         else:
             print(f"  [!] Warning: Could not find corresponding VCF ({vcf_file.name}) for SFS calculation.")
 
@@ -188,7 +231,7 @@ def main():
         total_events += events
         total_opps += opps
         
-    N_t = np.divide(total_opps, total_events, out=np.full_like(total_opps, np.nan), where=total_events > 0)
+    N_t = np.divide(total_opps, 2.0 * total_events, out=np.full_like(total_opps, np.nan), where=total_events > 0)
     
     # --- SFS Probabilities Calculation ---
     ks = sorted(list(set(total_obs_sfs.keys()) | set(total_exp_sfs.keys())))

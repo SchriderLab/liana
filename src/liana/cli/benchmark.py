@@ -73,6 +73,11 @@ def parse_args():
         default=None,
         help="Optional directory to save per-replicate prediction diagnostics (JSONL summaries and pickled PGTreeSequences).",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Overwrite the output CSV if it already exists instead of resuming from completed replicates.",
+    )
     
     args = parser.parse_args()
     
@@ -303,7 +308,7 @@ def main():
             parsed_args = config.get("parsed_args", {})
             
             for key, value in parsed_args.items():
-                if not (key in ["weights", "n", "save_preds"]):
+                if not (key in ["weights", "n", "save_preds", "overwrite"]):
                     setattr(args, key, value)
                 
         if hasattr(args, 'L'):
@@ -330,7 +335,7 @@ def main():
         save_preds_dir.mkdir(parents=True, exist_ok=True)
         logging.info(f"Saving per-replicate prediction diagnostics to {save_preds_dir}")
 
-    # 3. Setup Outputs
+    # 3. Setup Outputs (resume if output CSV already exists unless --overwrite)
     csv_columns = [
         'db_name', 'key', 'N_est', 
         'relate_time', 'liana_time', 'singer_time',
@@ -342,10 +347,58 @@ def main():
         'relate_ntrees', 'liana_ntrees', 'singer_ntrees',
         'relate_kl', 'liana_kl', 'singer_kl'
     ]
-    
-    with open(args.output, 'w', newline='') as csvfile:
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    completed = set()
+    resuming = False
+
+    if not args.overwrite and output_path.exists() and output_path.stat().st_size > 0:
+        existing_rows = []
+        existing_fieldnames = None
+        with open(output_path, 'r', newline='') as f:
+            reader = csv.DictReader(f)
+            existing_fieldnames = reader.fieldnames
+            if existing_fieldnames and 'db_name' in existing_fieldnames and 'key' in existing_fieldnames:
+                for r_row in reader:
+                    db_val = r_row.get('db_name')
+                    key_val = r_row.get('key')
+                    if db_val and key_val:
+                        completed.add((db_val, key_val))
+                        existing_rows.append(r_row)
+                resuming = True
+            else:
+                logging.warning(
+                    f"Existing file {output_path} has unrecognized header ({existing_fieldnames}); overwriting."
+                )
+
+        if resuming:
+            # If the existing CSV used a different column layout, rewrite once to align columns
+            if existing_fieldnames != csv_columns:
+                merged_columns = list(csv_columns) + [
+                    c for c in existing_fieldnames if c not in csv_columns
+                ]
+                csv_columns = merged_columns
+                with open(output_path, 'w', newline='') as f:
+                    w = csv.DictWriter(f, fieldnames=csv_columns)
+                    w.writeheader()
+                    for r_row in existing_rows:
+                        w.writerow({k: r_row.get(k, '') for k in csv_columns})
+            else:
+                # Ensure file ends with a newline before appending
+                with open(output_path, 'rb+') as f:
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b'\n':
+                        f.write(b'\n')
+            logging.info(
+                f"Resuming from {output_path}: found {len(completed)} completed replicate(s); skipping them."
+            )
+
+    file_mode = 'a' if resuming else 'w'
+    with open(output_path, file_mode, newline='') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=csv_columns)
-        writer.writeheader()
+        if not resuming:
+            writer.writeheader()
 
         for db_path in tqdm(lmdb_paths, desc=f"Processing databases"):
             env = lmdb.open(str(db_path), readonly=True, lock=False)
@@ -359,9 +412,11 @@ def main():
                 #log_mem(f"Before DB loop ({len(keys)} keys loaded)")
 
                 for key in keys:
-                    #log_mem(f"Start of loop (Key: {key.decode('ascii')})")
-                    value = txn.get(key)
                     key_str = key.decode('ascii')
+                    if (db_path.name, key_str) in completed:
+                        continue
+                    #log_mem(f"Start of loop (Key: {key_str})")
+                    value = txn.get(key)
                     
                     try:
                         try:

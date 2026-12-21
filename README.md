@@ -6,13 +6,50 @@
 
 ## Installation
 
-### 1. Environment Setup (`popgenml`)
 Liana depends on **`popgenml`** (including PyTorch, PyTorch Geometric, the Rust `pgml` wavelet extension, and external population genetics binaries such as `msprime`, `discoal`, `SLiM`, `Relate`, and `SINGER`).
 
-Follow the installation instructions (Conda or Docker) in the `popgenml` repository first:
+### Option A: Docker (Recommended)
+
+The easiest way to run Liana is inside the prebuilt `popgenml` container hosted on GitHub Container Registry, which already includes Python 3.10, PyTorch, PyTorch Geometric, Rust/Cargo, `popgenml`, `SLiM`, `Relate`, `SINGER`, and `discoal`:
+
+* **GPU (CUDA 12.4):** `ghcr.io/schriderlab/popgenml:latest`
+* **CPU-only:** `ghcr.io/schriderlab/popgenml:cpu`
+
+```bash
+# 1. Clone Liana on the host
+git clone <liana-repo-url>
+cd liana
+
+# 2. Pull and start the container with Liana mounted
+# GPU (requires NVIDIA Container Toolkit):
+docker pull ghcr.io/schriderlab/popgenml:latest
+docker run --rm -it --gpus all \
+  -v "$(pwd):/workspace/liana" -w /workspace/liana \
+  ghcr.io/schriderlab/popgenml:latest
+
+# Or CPU-only:
+docker pull ghcr.io/schriderlab/popgenml:cpu
+docker run --rm -it \
+  -v "$(pwd):/workspace/liana" -w /workspace/liana \
+  ghcr.io/schriderlab/popgenml:cpu
+```
+
+Inside the container, install Liana (and optionally build the Rust `tsq_builder`):
+
+```bash
+pip install --no-build-isolation -e .
+
+# Optional: build the Rust tree-sequence builder for empirical VCF inference
+(cd lib && cargo build --release)
+```
+
+### Option B: Local Conda Environment
+
+#### 1. Environment Setup (`popgenml`)
+Follow the local Conda installation instructions in the `popgenml` repository first:
 > **https://github.com/SchriderLab/popgenml/**
 
-### 2. Install Liana
+#### 2. Install Liana
 With your `popgenml` environment activated:
 
 ```bash
@@ -27,7 +64,7 @@ This installs four CLI entry points:
 * `liana_benchmark` (`liana.cli.benchmark`)
 * `liana_apply` (`liana.cli.apply`)
 
-### 3. (Optional) Build the Rust Tree-Sequence Builder
+#### 3. (Optional) Build the Rust Tree-Sequence Builder
 For fast tree reconstruction from `liana_apply` binary predictions on large empirical VCFs:
 
 ```bash
