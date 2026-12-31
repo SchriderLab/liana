@@ -1,6 +1,43 @@
 # Liana
 
+[![bioRxiv](https://img.shields.io/badge/bioRxiv-10.64898%2F2026.12.24.776674-b31b1b.svg)](https://www.biorxiv.org/content/10.64898/2026.12.24.776674v1)
+
 **Liana** is a deep learning framework for inferring marginal genealogical tree sequences along recombining chromosomes from population genetic alignments. It combines row-wise continuous wavelet transforms (CWT), 1D sequence convolutions, $K$-nearest-neighbor `GATv2Conv` graph blocks augmented with global multi-head self-attention, and hyperbolic (Minkowski / Lorentz) leaf embeddings with a per-site log-scale head to predict pairwise TMRCAs at every segregating site.
+
+> **Preprint:** Dylan D. Ray & Daniel R. Schrider, *"Liana: A flexible machine learning framework for estimating genome-wide genealogies using wavelets and graph convolution"*, bioRxiv (2026).  
+> https://www.biorxiv.org/content/10.64898/2026.12.24.776674v1
+
+---
+
+## Overview
+
+### Input Representation & Architecture
+
+Each haploid genome is transformed across $S$ log-spaced Shannon wavelet scales and stacked with the raw genotype alignment and Watterson-scaled inter-SNP distances into a 3D input tensor $(S+2, N_h, L)$:
+
+<p align="center">
+  <img src="docs/figures/input_tensor.png" alt="Liana 3D input tensor schematic" width="92%">
+</p>
+
+The input tensor is processed by a 3-level `ConvGCN` U-Net backbone (combining $1 \times 3$ sequence convolutions, Lorentz-distance KNN `GATv2Conv` graph layers, and gated global multi-head self-attention across haplotypes), followed by a bidirectional LSTM and Lorentz embedding + per-site scale head:
+
+<p align="center">
+  <img src="docs/figures/architecture.png" alt="Liana model architecture" width="92%">
+</p>
+
+### Benchmark & Empirical Highlights
+
+Across neutral, migration, positive selection, and *D. melanogaster* priors, Liana achieves substantial error reductions over Relate and matches or outperforms SINGER on most metrics while running orders of magnitude faster than MCMC:
+
+<p align="center">
+  <img src="docs/figures/combined_results_improvement.png" alt="Benchmark error improvement over Relate and SINGER" width="92%">
+</p>
+
+Applied to 32 haploid *D. melanogaster* genomes from DPGP3 (chromosome arms 2L, 2R, 3L, and 3R with empirical missingness), Liana recovers a realistic historical $N_e(t)$ trajectory and closely matches the empirical folded site frequency spectrum (SFS):
+
+<p align="center">
+  <img src="docs/figures/dros_Ne.png" alt="Inferred D. melanogaster Ne(t) and SFS comparison" width="92%">
+</p>
 
 ---
 
@@ -205,7 +242,7 @@ liana_calibrate \
 
 ### 4. Benchmark Against Relate and SINGER
 
-`liana_benchmark` evaluates a trained model alongside Relate and/or SINGER on `--eval` LMDB datasets and writes per-replicate metrics (runtime, Kendall-Colijn distance, Robinson-Foulds distance, RMS log-coalescence time error, symmetric KL divergence, breakpoint Chamfer distance, and absolute tree-count error) to a CSV file.
+`liana_benchmark` evaluates a trained model alongside Relate and/or SINGER on `--eval` LMDB datasets and writes per-replicate metrics (runtime, peak RAM/VRAM, Kendall-Colijn distance, Robinson-Foulds distance, RMS log-coalescence time error, symmetric KL divergence, breakpoint Chamfer distance, and signed tree-count error) to a CSV file.
 
 ```bash
 # Benchmark Liana against both Relate and SINGER at n = 16 diploids
@@ -266,4 +303,22 @@ To verify equivalence between the `liana_apply` + `tsq_builder` pipeline and `li
 
 ```bash
 python tests/test_equivalence.py --cpu
+python tests/test_calibrate.py
+```
+
+---
+
+## Citation
+
+If you use Liana in your research, please cite our preprint:
+
+```bibtex
+@article{ray2026liana,
+  title={Liana: A flexible machine learning framework for estimating genome-wide genealogies using wavelets and graph convolution},
+  author={Ray, Dylan D and Schrider, Daniel R},
+  journal={bioRxiv},
+  year={2026},
+  doi={10.64898/2026.12.24.776674},
+  url={https://www.biorxiv.org/content/10.64898/2026.12.24.776674v1}
+}
 ```
