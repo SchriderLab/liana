@@ -221,9 +221,9 @@ torchrun --nproc_per_node=4 -m liana.cli.train \
 
 ### 3. (Optional) Post-Training Variance-Matching Calibration
 
-Under MSE training in log-TMRCA space, a well-trained neural network approximates the conditional mean $\mathbb{E}[\log D \mid X]$, whose marginal variance is strictly smaller than $\operatorname{Var}(\log D)$ by the law of total variance. This shrinkage compresses the dynamic range of shallow vs. deep coalescences and can distort downstream branch-length summaries such as the implied site frequency spectrum (SFS).
+Under MSE training in log-TMRCA space, a well-trained neural network approximates the conditional mean $\mathbb{E}[\log D \mid X]$, whose marginal variance is strictly smaller than $\mathrm{Var}(\log D)$ by the law of total variance. This shrinkage compresses the dynamic range of shallow vs. deep coalescences and can distort downstream branch-length summaries such as the implied site frequency spectrum (SFS).
 
-`liana_calibrate` fits a two-parameter global affine map in log-TMRCA space ($\widehat{\log D}_{\text{cal}} = a\,\widehat{\log D} + b$, with $a = \sigma_{\text{true}} / \sigma_{\text{pred}}$ and $b = \mu_{\text{true}} - a\,\mu_{\text{pred}}$) using **held-out simulated replicates from the same prior** (zero leakage from empirical data) and writes `calibration.json` alongside `best_model.pth`. Because $a > 0$ is strictly monotone and applied uniformly across all pairs at each site, UPGMA tree topologies are preserved identically.
+`liana_calibrate` fits a two-parameter global affine map in log-TMRCA space ($\widehat{\log D}_{\mathrm{cal}} = a\,\widehat{\log D} + b$, with $a = \sigma_{\mathrm{true}} / \sigma_{\mathrm{pred}}$ and $b = \mu_{\mathrm{true}} - a\,\mu_{\mathrm{pred}}$) using **held-out simulated replicates from the same prior** (zero leakage from empirical data) and writes `calibration.json` alongside `best_model.pth`. Because $a > 0$ is strictly monotone and applied uniformly across all pairs at each site, UPGMA tree topologies are preserved identically.
 
 ```bash
 liana_calibrate \
